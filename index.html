@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Mierdisco Experience — La mejor colección del séptimo arte. Catálogo personal de películas.">
+  <meta name="theme-color" content="#ffffff">
+  <title>Mierdisco Experience — La mejor colección del séptimo arte</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <a class="skip-link" href="#catalogo">Saltar al catálogo</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <div class="auth-bar">
+        <span id="auth-estado" class="auth-bar__estado" hidden>Sesión: admin</span>
+        <button type="button" id="btn-login" class="btn btn--ghost btn--sm">Iniciar sesión</button>
+        <button type="button" id="btn-logout" class="btn btn--ghost btn--sm" hidden>Cerrar sesión</button>
+      </div>
+      <h1 class="site-title">Mierdisco Experience</h1>
+      <p class="site-slogan">La mejor colección del séptimo arte</p>
+    </div>
+  </header>
+
+  <main class="site-main">
+    <div class="wrap">
+
+      <!-- ===================== CONTROLES ===================== -->
+      <section class="controls" aria-labelledby="controles-titulo">
+        <h2 id="controles-titulo" class="visually-hidden">Filtros del catálogo</h2>
+
+        <div class="controls-grid">
+
+          <!-- Buscador -->
+          <div class="field field--search">
+            <label for="buscador">Buscar</label>
+            <input
+              type="search"
+              id="buscador"
+              name="buscador"
+              class="input"
+              placeholder="Título, director, país…"
+              autocomplete="off"
+              spellcheck="false"
+            >
+          </div>
+
+          <!-- Década -->
+          <div class="field">
+            <label for="filtro-decada">Década</label>
+            <select id="filtro-decada" name="decada" class="select">
+              <option value="todas">Todas</option>
+            </select>
+          </div>
+
+          <!-- Género -->
+          <div class="field">
+            <label for="filtro-genero">Género</label>
+            <select id="filtro-genero" name="genero" class="select">
+              <option value="todos">Todos los géneros</option>
+            </select>
+          </div>
+
+          <!-- Estado -->
+          <div class="field">
+            <label for="filtro-estado">Estado</label>
+            <select id="filtro-estado" name="estado" class="select">
+              <option value="todas">Todas</option>
+              <option value="vistas">Vistas</option>
+              <option value="no-vistas">No vistas</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="filtro-duracion">Duración</label>
+              <select id="filtro-duracion" name="duracion" class="select">
+                <option value="todas">Todas</option>
+                <option value="menos-2h">Menos de 2 h</option>
+                <option value="mas-2h">Más de 2 h</option>
+              </select>
+          </div>
+
+          <!-- Orden -->
+          <div class="field">
+            <label for="filtro-orden">Ordenar por</label>
+            <select id="filtro-orden" name="orden" class="select">
+              <option value="titulo-az">Título A-Z</option>
+              <option value="titulo-za">Título Z-A</option>
+              <option value="anio-asc">Año más antiguo</option>
+              <option value="anio-desc">Año más reciente</option>
+              <option value="duracion-asc">Duración más corta</option>
+              <option value="duracion-desc">Duración más larga</option>
+              <option value="json-desc" selected>Añadidas recientemente</option>
+            </select>
+          </div>
+
+          <!-- Limpiar -->
+          <div class="field field--action">
+            <button type="button" id="btn-random-filtros" class="btn btn--ghost" title="Elegir una película al azar entre las filtradas">🎲 Al azar</button>
+            <button type="button" id="limpiar-filtros" class="btn btn--ghost">Limpiar filtros</button>
+          </div>
+
+        </div>
+
+        <!-- Contador de resultados -->
+        <p id="contador" class="counter" role="status" aria-live="polite">
+          Cargando catálogo…
+        </p>
+      </section>
+
+      <!-- ===================== CATÁLOGO ===================== -->
+      <section id="catalogo" class="catalog-section" aria-labelledby="catalogo-titulo">
+        <h2 id="catalogo-titulo" class="visually-hidden">Catálogo de películas</h2>
+
+        <!-- Mensaje de estado (carga / error / sin resultados) -->
+        <p id="mensaje-estado" class="state-message" hidden></p>
+
+        <!-- Contenedor donde JavaScript genera las tarjetas -->
+        <div id="catalogo-grid" class="catalog-grid"></div>
+      </section>
+
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Mierdisco Experience — Catálogo personal de cine.</p>
+    </div>
+  </footer>
+
+  <noscript>
+    <div class="wrap">
+      <p class="state-message">
+        Esta web necesita JavaScript activado para mostrar el catálogo de películas.
+      </p>
+    </div>
+  </noscript>
+<button type="button" id="temporal-fab" class="temporal-fab" hidden aria-label="Ver selección temporal">
+  🎬 <span id="temporal-count">0</span>
+</button>
+
+<dialog id="temporal-modal" class="modal">
+  <div class="modal__header">
+    <h2 class="modal__title">Selección temporal</h2>
+    <button type="button" class="modal__close" aria-label="Cerrar" data-action="close-modal">✕</button>
+  </div>
+  <p class="modal__hint">Solo dura esta pestaña. Al cerrarla se pierde.</p>
+  <div id="temporal-list" class="temporal-list"></div>
+  <div class="modal__actions">
+    <button type="button" class="btn btn--ghost" data-action="clear-temporal">Vaciar</button>
+    <button type="button" class="btn btn--primary" data-action="random-temporal">🎲 Elegir al azar</button>
+  </div>
+  <div class="temporal-add">
+  <input
+    type="text"
+    id="temporal-input"
+    class="input"
+    placeholder="Añadir título externo (ej: una de Netflix)…"
+    maxlength="80"
+    autocomplete="off"
+    aria-label="Añadir título externo a la selección temporal"
+  >
+  <button type="button" id="temporal-add-btn" class="btn btn--ghost">Añadir</button>
+  </div>
+</dialog>
+
+<dialog id="random-modal" class="modal">
+  <div class="modal__header">
+    <h2 class="modal__title">🎬 Película elegida</h2>
+    <button type="button" class="modal__close" aria-label="Cerrar" data-action="close-random">✕</button>
+  </div>
+  <div id="random-content" class="random-content"></div>
+  <div class="modal__actions">
+    <button type="button" class="btn btn--primary" data-action="close-random">Aceptar</button>
+  </div>
+</dialog>
+
+<dialog id="login-modal" class="modal modal--login">
+  <div class="modal__header">
+    <h2 class="modal__title">Iniciar sesión</h2>
+    <button type="button" class="modal__close" aria-label="Cerrar" data-action="close-login">✕</button>
+  </div>
+  <form id="login-form" class="login-form" autocomplete="off">
+    <p class="modal__hint login-form__hint">Solo el administrador puede marcar películas como vistas o no vistas.</p>
+    <div class="field">
+      <label for="login-usuario">Usuario</label>
+      <input type="text" id="login-usuario" class="input" autocomplete="username" spellcheck="false" required>
+    </div>
+    <div class="field">
+      <label for="login-password">Contraseña</label>
+      <input type="password" id="login-password" class="input" autocomplete="current-password" required>
+    </div>
+    <p id="login-error" class="login-form__error" role="alert" hidden></p>
+    <div class="login-form__actions">
+      <button type="button" class="btn btn--ghost" data-action="close-login">Cancelar</button>
+      <button type="submit" class="btn btn--primary">Entrar</button>
+    </div>
+  </form>
+</dialog>
+  <script src="script.js"></script>
+</body>
+</html>
