@@ -17,6 +17,7 @@ let seleccionTemporal = []; // IDs — solo vive mientras la pestaña esté abie
 let peliculasBase = [];     // películas de peliculas.json (sin procesar)
 let extras = [];            // películas añadidas desde el panel de admin (Firebase)
 let notasLetterboxd = {};   // { urlLetterboxd: { nota, votos, fecha } } (notas.json)
+let enlacesGuardados = {};  // { idPelicula: urlLetterboxd } puestos desde la web (Firebase /enlaces_letterboxd)
 let generosPermitidos = []; // categorías que ya existen en peliculas.json (lista cerrada)
 
 /* --------------------------------------------------------------------------
@@ -52,6 +53,25 @@ const loginForm = document.getElementById('login-form');
 const loginUsuario = document.getElementById('login-usuario');
 const loginPassword = document.getElementById('login-password');
 const loginError = document.getElementById('login-error');
+
+const btnRapido = document.getElementById('btn-rapido');
+const enlaceModal = document.getElementById('enlace-modal');
+const enlaceForm = document.getElementById('enlace-form');
+const enlacePelicula = document.getElementById('enlace-pelicula');
+const enlaceBuscar = document.getElementById('enlace-buscar');
+const enlaceUrl = document.getElementById('enlace-url');
+const enlaceError = document.getElementById('enlace-error');
+const enlaceQuitar = document.getElementById('enlace-quitar');
+const rapidoModal = document.getElementById('rapido-modal');
+const rapidoProgreso = document.getElementById('rapido-progreso');
+const rapidoPeli = document.getElementById('rapido-peli');
+const rapidoBuscar = document.getElementById('rapido-buscar');
+const rapidoUrl = document.getElementById('rapido-url');
+const rapidoError = document.getElementById('rapido-error');
+const rapidoAnterior = document.getElementById('rapido-anterior');
+const rapidoSaltar = document.getElementById('rapido-saltar');
+const rapidoFormulario = document.getElementById('rapido-formulario');
+const rapidoFin = document.getElementById('rapido-fin');
 
 const btnAdd = document.getElementById('btn-add-peliculas');
 const addModal = document.getElementById('add-modal');
@@ -112,6 +132,7 @@ function actualizarUIAuth() {
   btnLogout.hidden = !esAdmin;
   authEstado.hidden = !esAdmin;
   btnAdd.hidden = !esAdmin;
+  actualizarBotonRapido();
 }
 
 function mostrarErrorLogin(mensaje) {
@@ -153,6 +174,8 @@ async function enviarLogin(e) {
 function cerrarSesion() {
   esAdmin = false;
   if (addModal.open) addModal.close();
+  if (enlaceModal.open) enlaceModal.close();
+  if (rapidoModal.open) rapidoModal.close();
   guardarSesion(false);
   actualizarUIAuth();
   applyFilters();
@@ -184,7 +207,10 @@ function normalizarUrlLetterboxd(valor) {
 }
 
 function urlBusquedaLetterboxd(pelicula) {
-  const consulta = `${pelicula.titulo_original || pelicula.titulo_es} ${pelicula.año || ''}`.trim();
+  // Si el título original no está en alfabeto latino (ruso, japonés...) se busca con el título en español
+  const original = String(pelicula.titulo_original || '').trim();
+  const titulo = original && !/[^\u0000-\u024f]/.test(original) ? original : pelicula.titulo_es;
+  const consulta = `${titulo} ${pelicula.año || ''}`.trim();
   return `https://letterboxd.com/search/films/${encodeURIComponent(consulta)}/`;
 }
 
@@ -247,6 +273,18 @@ async function cargarExtras() {
   } catch (e) {
     console.warn('No se pudieron cargar las películas del panel de admin:', e);
     extras = [];
+  }
+}
+
+/* Enlaces de Letterboxd puestos desde la web (modo admin) */
+async function cargarEnlaces() {
+  try {
+    const r = await fetch(`${FIREBASE_URL}/enlaces_letterboxd.json`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    enlacesGuardados = (await r.json()) || {};
+  } catch (e) {
+    console.warn('No se pudieron cargar los enlaces de Letterboxd:', e);
+    enlacesGuardados = {};
   }
 }
 
@@ -321,7 +359,7 @@ async function cargarPeliculas() {
     const datos = await respuesta.json();
     if (!Array.isArray(datos)) throw new Error('El JSON no contiene un array de películas.');
 
-    await Promise.all([cargarEstadosGuardados(), cargarExtras(), cargarNotas()]);
+    await Promise.all([cargarEstadosGuardados(), cargarExtras(), cargarNotas(), cargarEnlaces()]);
 
     if (migrarEstadosAntiguos(datos)) {
       await guardarEstados();
@@ -372,7 +410,10 @@ function prepararPelicula(pelicula, index) {
   copia._id = computeMovieId(pelicula);
   copia._index = index;
   copia._extra = Boolean(pelicula._extra);
-  copia.letterboxd = normalizarUrlLetterboxd(pelicula.letterboxd);
+  // Un enlace puesto desde la web manda sobre el del JSON (incluso para quitarlo: valor vacío)
+  copia.letterboxd = normalizarUrlLetterboxd(
+    Object.prototype.hasOwnProperty.call(enlacesGuardados, copia._id) ? enlacesGuardados[copia._id] : pelicula.letterboxd
+  );
   copia._nota = leerNota(copia.letterboxd);
 
   const generos = Array.isArray(pelicula.generos) ? pelicula.generos : [];
@@ -540,6 +581,7 @@ function applyFilters() {
   renderizarPeliculas(lista);
   actualizarContador(lista.length, peliculas.length);
   actualizarMensajeEstado(lista.length);
+  actualizarBotonRapido();
 }
 
 /* --------------------------------------------------------------------------
@@ -554,46 +596,60 @@ function renderizarPeliculas(lista) {
   grid.replaceChildren(fragmento);
 }
 
-/* Estrellas + nota + enlace a Letterboxd (tarjetas, aleatoria y selección temporal) */
-function crearBloqueLetterboxd(pelicula) {
-  const bloque = document.createElement('div');
-  bloque.className = 'letterboxd';
+/* Cinco estrellas con relleno proporcional a la nota (0-5) */
+function crearEstrellas(nota) {
+  const estrellas = document.createElement('span');
+  estrellas.className = 'stars';
+  estrellas.setAttribute('aria-hidden', 'true');
+  const relleno = document.createElement('span');
+  relleno.className = 'stars__fill';
+  relleno.textContent = '★★★★★';
+  relleno.style.setProperty('--pct', `${(nota / 5) * 100}%`);
+  estrellas.appendChild(relleno);
+  return estrellas;
+}
 
-  if (pelicula._nota != null) {
-    const estrellas = document.createElement('span');
-    estrellas.className = 'stars';
-    estrellas.setAttribute('role', 'img');
-    estrellas.setAttribute('aria-label', `Nota en Letterboxd: ${pelicula._nota.toFixed(2)} de 5`);
-    const relleno = document.createElement('span');
-    relleno.className = 'stars__fill';
-    relleno.setAttribute('aria-hidden', 'true');
-    relleno.textContent = '★★★★★';
-    relleno.style.setProperty('--pct', `${(pelicula._nota / 5) * 100}%`);
-    estrellas.appendChild(relleno);
-    bloque.appendChild(estrellas);
-
-    const nota = document.createElement('span');
-    nota.className = 'letterboxd__nota';
-    nota.textContent = pelicula._nota.toFixed(2);
-    bloque.appendChild(nota);
-  }
-
-  const enlace = document.createElement('a');
-  enlace.className = 'letterboxd__enlace';
-  enlace.target = '_blank';
-  enlace.rel = 'noopener noreferrer';
+/* Botón de Letterboxd: estrellas + nota (enlace), "Letterboxd" si aún no hay nota, o "Sin LBXD".
+   Con editable=true y sesión de admin, "Sin LBXD" abre el cuadro para pegar el enlace. */
+function crearBotonLetterboxd(pelicula, editable) {
   if (pelicula.letterboxd) {
+    const enlace = document.createElement('a');
+    enlace.className = 'lbxd';
     enlace.href = pelicula.letterboxd;
-    enlace.textContent = 'Letterboxd';
-    enlace.setAttribute('aria-label', `Ver ${pelicula.titulo_es} en Letterboxd`);
-  } else {
-    enlace.href = urlBusquedaLetterboxd(pelicula);
-    enlace.textContent = 'Buscar en Letterboxd';
-    enlace.setAttribute('aria-label', `Buscar ${pelicula.titulo_es} en Letterboxd`);
+    enlace.target = '_blank';
+    enlace.rel = 'noopener noreferrer';
+    if (pelicula._nota != null) {
+      enlace.setAttribute('aria-label', `Ver ${pelicula.titulo_es} en Letterboxd. Nota: ${pelicula._nota.toFixed(2)} de 5`);
+      enlace.appendChild(crearEstrellas(pelicula._nota));
+      const nota = document.createElement('span');
+      nota.className = 'lbxd__nota';
+      nota.textContent = pelicula._nota.toFixed(2);
+      enlace.appendChild(nota);
+    } else {
+      enlace.classList.add('lbxd--sin-nota');
+      enlace.textContent = 'Letterboxd';
+      enlace.title = 'Todavía no hay nota; se rellena sola en la siguiente actualización';
+      enlace.setAttribute('aria-label', `Ver ${pelicula.titulo_es} en Letterboxd`);
+    }
+    return enlace;
   }
-  bloque.appendChild(enlace);
 
-  return bloque;
+  if (editable && esAdmin) {
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'lbxd lbxd--vacio lbxd--editable';
+    boton.textContent = 'Sin LBXD';
+    boton.title = 'Añadir el enlace de Letterboxd';
+    boton.setAttribute('aria-label', `Añadir el enlace de Letterboxd de ${pelicula.titulo_es}`);
+    boton.addEventListener('click', () => abrirEnlace(pelicula));
+    return boton;
+  }
+
+  const vacio = document.createElement('span');
+  vacio.className = 'lbxd lbxd--vacio';
+  vacio.textContent = 'Sin LBXD';
+  vacio.title = 'Esta película aún no tiene enlace de Letterboxd';
+  return vacio;
 }
 
 function crearTarjeta(pelicula) {
@@ -601,6 +657,9 @@ function crearTarjeta(pelicula) {
   card.className = 'movie-card';
   card.dataset.id = pelicula._id;
 
+  // ─── Póster (con el botón Vista / No vista encima, arriba a la derecha) ───
+  const poster = document.createElement('div');
+  poster.className = 'movie-card__poster';
   const urlCaratula = String(pelicula.caratula || '').trim();
   if (urlCaratula) {
     const img = document.createElement('img');
@@ -608,9 +667,15 @@ function crearTarjeta(pelicula) {
     img.src = urlCaratula;
     img.alt = `Carátula de ${pelicula.titulo_es}`;
     img.loading = 'lazy';
-    img.addEventListener('error', () => img.remove(), { once: true });
-    card.appendChild(img);
+    img.addEventListener('error', () => {
+      img.remove();
+      poster.classList.add('movie-card__poster--vacio');
+    }, { once: true });
+    poster.appendChild(img);
+  } else {
+    poster.classList.add('movie-card__poster--vacio');
   }
+  card.appendChild(poster);
 
   const contenido = document.createElement('div');
   contenido.className = 'movie-card__content';
@@ -658,12 +723,6 @@ function crearTarjeta(pelicula) {
     contenido.appendChild(contenedorGeneros);
   }
 
-  contenido.appendChild(crearBloqueLetterboxd(pelicula));
-
-  // ─── Acciones: Vista + Añadir a watchlist ───
-  const acciones = document.createElement('div');
-  acciones.className = 'movie-card__actions';
-
   const botonVista = document.createElement('button');
   botonVista.type = 'button';
   botonVista.className = 'movie-card__status';
@@ -676,7 +735,24 @@ function crearTarjeta(pelicula) {
     botonVista.classList.add('movie-card__status--readonly');
     botonVista.title = 'Solo el administrador puede cambiar este estado';
   }
-  acciones.appendChild(botonVista);
+  poster.appendChild(botonVista);
+
+  // ─── Acciones: botón de Letterboxd (estrellas) + añadir a la selección temporal ───
+  const acciones = document.createElement('div');
+  acciones.className = 'movie-card__actions';
+
+  acciones.appendChild(crearBotonLetterboxd(pelicula, true));
+
+  if (esAdmin && pelicula.letterboxd) {
+    const botonEditar = document.createElement('button');
+    botonEditar.type = 'button';
+    botonEditar.className = 'movie-card__edit-link';
+    botonEditar.textContent = '✎';
+    botonEditar.title = 'Cambiar el enlace de Letterboxd';
+    botonEditar.setAttribute('aria-label', `Cambiar el enlace de Letterboxd de ${pelicula.titulo_es}`);
+    botonEditar.addEventListener('click', () => abrirEnlace(pelicula));
+    acciones.appendChild(botonEditar);
+  }
 
   const botonAdd = document.createElement('button');
   botonAdd.type = 'button';
@@ -904,7 +980,10 @@ function renderizarTemporal() {
         item.appendChild(generos);
       }
 
-      item.appendChild(crearBloqueLetterboxd(p));
+      const filaLb = document.createElement('div');
+      filaLb.className = 'lbxd-fila';
+      filaLb.appendChild(crearBotonLetterboxd(p, false));
+      item.appendChild(filaLb);
 
       if (p.sinopsis) {
         const sin = document.createElement('p');
@@ -951,7 +1030,12 @@ function mostrarRandom(pelicula) {
   if (partes.length) meta.textContent = partes.join(' · ');
   if (partes.length) randomContent.appendChild(meta);
 
-  if (!pelicula._extraExterna) randomContent.appendChild(crearBloqueLetterboxd(pelicula));
+  if (!pelicula._extraExterna) {
+    const filaLb = document.createElement('div');
+    filaLb.className = 'lbxd-fila';
+    filaLb.appendChild(crearBotonLetterboxd(pelicula, false));
+    randomContent.appendChild(filaLb);
+  }
 
   if (pelicula.sinopsis) {
     const sin = document.createElement('p');
@@ -1023,6 +1107,183 @@ function limpiarFiltros() {
   filtroOrden.value = 'json-desc';
   applyFilters();
   buscador.focus();
+}
+
+/* --------------------------------------------------------------------------
+   Enlaces de Letterboxd desde la web (solo admin)
+   Se guardan en Firebase (/enlaces_letterboxd/<id>) y mandan sobre el JSON.
+   La nota la rellena después tools/actualizar_letterboxd.py (GitHub Actions).
+   -------------------------------------------------------------------------- */
+
+let enlaceActual = null;
+
+/* Guarda (o quita, con url vacía) el enlace de una película. Lanza error si falla. */
+async function guardarEnlace(pelicula, url) {
+  const r = await fetch(`${FIREBASE_URL}/enlaces_letterboxd/${pelicula._id}.json`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(url)
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  enlacesGuardados[pelicula._id] = url;
+  pelicula.letterboxd = url;
+  pelicula._nota = leerNota(url);
+}
+
+function peliculaConEnlace(url, excepto) {
+  return peliculas.find(p => p !== excepto && p.letterboxd === url);
+}
+
+function abrirEnlace(pelicula) {
+  if (!esAdmin) return;
+  enlaceActual = pelicula;
+  enlacePelicula.textContent = `${pelicula.titulo_es} (${pelicula.año})`;
+  enlaceBuscar.href = urlBusquedaLetterboxd(pelicula);
+  enlaceUrl.value = pelicula.letterboxd || '';
+  enlaceQuitar.hidden = !pelicula.letterboxd;
+  enlaceError.hidden = true;
+  enlaceModal.showModal();
+  enlaceUrl.focus();
+  enlaceUrl.select();
+}
+
+async function enviarEnlace(e) {
+  e.preventDefault();
+  const url = normalizarUrlLetterboxd(enlaceUrl.value);
+  if (!url) {
+    mostrarError(enlaceError, 'Ese enlace no vale: debe ser de la página de la película (letterboxd.com/film/...). Los enlaces cortos boxd.it no sirven.');
+    return;
+  }
+  const repetida = peliculaConEnlace(url, enlaceActual);
+  if (repetida) {
+    mostrarError(enlaceError, `Ese enlace ya lo tiene "${repetida.titulo_es}" (${repetida.año}).`);
+    return;
+  }
+  try {
+    await guardarEnlace(enlaceActual, url);
+  } catch (err) {
+    console.error(err);
+    mostrarError(enlaceError, 'No se pudo guardar. Revisa la conexión e inténtalo de nuevo.');
+    return;
+  }
+  enlaceModal.close();
+  applyFilters();
+}
+
+async function quitarEnlace() {
+  try {
+    await guardarEnlace(enlaceActual, '');
+  } catch (err) {
+    console.error(err);
+    mostrarError(enlaceError, 'No se pudo quitar el enlace.');
+    return;
+  }
+  enlaceModal.close();
+  applyFilters();
+}
+
+function mostrarError(elemento, mensaje) {
+  elemento.textContent = mensaje;
+  elemento.hidden = !mensaje;
+}
+
+/* ---- Modo rápido: recorre las películas sin enlace de una en una ---- */
+
+let rapidoLista = [];
+let rapidoIndice = 0;
+let rapidoGuardando = false;
+
+function actualizarBotonRapido() {
+  const pendientes = peliculas.filter(p => !p.letterboxd).length;
+  btnRapido.textContent = `Enlaces rápidos (${pendientes})`;
+  btnRapido.hidden = !esAdmin || pendientes === 0;
+}
+
+function abrirRapido() {
+  if (!esAdmin) return;
+  rapidoLista = peliculas.filter(p => !p.letterboxd);
+  rapidoIndice = 0;
+  if (!rapidoLista.length) return;
+  mostrarRapido();
+  rapidoModal.showModal();
+  rapidoUrl.focus();
+}
+
+function mostrarRapido() {
+  const terminado = rapidoIndice >= rapidoLista.length;
+  rapidoFormulario.hidden = terminado;
+  rapidoFin.hidden = !terminado;
+  mostrarError(rapidoError, '');
+
+  if (terminado) {
+    rapidoProgreso.textContent = `Repasadas ${rapidoLista.length} películas`;
+    return;
+  }
+
+  const p = rapidoLista[rapidoIndice];
+  rapidoProgreso.textContent = `Película ${rapidoIndice + 1} de ${rapidoLista.length}`;
+  rapidoPeli.replaceChildren();
+
+  const urlPoster = String(p.caratula || '').trim();
+  if (urlPoster) {
+    const img = document.createElement('img');
+    img.className = 'rapido-peli__poster';
+    img.src = urlPoster;
+    img.alt = '';
+    img.addEventListener('error', () => img.remove(), { once: true });
+    rapidoPeli.appendChild(img);
+  }
+  const info = document.createElement('div');
+  info.className = 'rapido-peli__info';
+  const titulo = document.createElement('p');
+  titulo.className = 'rapido-peli__titulo';
+  titulo.textContent = p.titulo_es;
+  info.appendChild(titulo);
+  const original = String(p.titulo_original || '').trim();
+  if (original && original !== p.titulo_es) {
+    const o = document.createElement('p');
+    o.className = 'rapido-peli__detalle';
+    o.textContent = original;
+    info.appendChild(o);
+  }
+  const detalle = document.createElement('p');
+  detalle.className = 'rapido-peli__detalle';
+  detalle.textContent = [p.año, p.director].filter(Boolean).join(' · ');
+  info.appendChild(detalle);
+  rapidoPeli.appendChild(info);
+
+  rapidoBuscar.href = urlBusquedaLetterboxd(p);
+  rapidoUrl.value = '';
+  rapidoAnterior.disabled = rapidoIndice === 0;
+  rapidoUrl.focus();
+}
+
+async function procesarRapido() {
+  if (rapidoGuardando || rapidoIndice >= rapidoLista.length) return;
+  const crudo = rapidoUrl.value.trim();
+  if (!crudo) return;
+  const url = normalizarUrlLetterboxd(crudo);
+  if (!url) {
+    mostrarError(rapidoError, 'Ese enlace no vale: debe ser de la página de la película (letterboxd.com/film/...). Los enlaces cortos boxd.it no sirven.');
+    return;
+  }
+  const p = rapidoLista[rapidoIndice];
+  const repetida = peliculaConEnlace(url, p);
+  if (repetida) {
+    mostrarError(rapidoError, `Ese enlace ya lo tiene "${repetida.titulo_es}" (${repetida.año}). ¿Has copiado el de la película correcta?`);
+    return;
+  }
+  rapidoGuardando = true;
+  try {
+    await guardarEnlace(p, url);
+    rapidoIndice++;
+    mostrarRapido();
+  } catch (err) {
+    console.error(err);
+    mostrarError(rapidoError, 'No se pudo guardar. Revisa la conexión e inténtalo de nuevo.');
+  } finally {
+    rapidoGuardando = false;
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -1405,6 +1666,24 @@ if (filtroDuracion) filtroDuracion.addEventListener('change', applyFilters);
 btnLimpiar.addEventListener('click', limpiarFiltros);
 if (btnRandomFiltros) btnRandomFiltros.addEventListener('click', randomDesdeFiltros);
 
+// Enlaces de Letterboxd (cuadro individual y modo rápido)
+enlaceForm.addEventListener('submit', enviarEnlace);
+enlaceQuitar.addEventListener('click', quitarEnlace);
+btnRapido.addEventListener('click', abrirRapido);
+// Al pegar el enlace se guarda solo y salta a la siguiente película
+rapidoUrl.addEventListener('paste', () => setTimeout(procesarRapido, 0));
+rapidoUrl.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    procesarRapido();
+  }
+});
+rapidoUrl.addEventListener('input', () => { if (!rapidoError.hidden) mostrarError(rapidoError, ''); });
+rapidoSaltar.addEventListener('click', () => { rapidoIndice++; mostrarRapido(); });
+rapidoAnterior.addEventListener('click', () => { if (rapidoIndice > 0) { rapidoIndice--; mostrarRapido(); } });
+// Al cerrar el modo rápido se repintan las tarjetas con los enlaces nuevos
+rapidoModal.addEventListener('close', applyFilters);
+
 // Panel de admin: añadir películas
 btnAdd.addEventListener('click', abrirAdd);
 addAnalizar.addEventListener('click', analizarJson);
@@ -1459,11 +1738,13 @@ document.addEventListener('click', (e) => {
   if (a === 'close-random' && randomModal) randomModal.close();
   if (a === 'close-login' && loginModal) loginModal.close();
   if (a === 'close-add' && addModal) addModal.close();
+  if (a === 'close-enlace' && enlaceModal) enlaceModal.close();
+  if (a === 'close-rapido' && rapidoModal) rapidoModal.close();
 });
 
 // Cerrar modales al hacer click en el backdrop
 // (el panel de añadir no se cierra al pulsar fuera, para no perder el JSON pegado)
-[temporalModal, randomModal, loginModal].forEach(m => {
+[temporalModal, randomModal, loginModal, enlaceModal].forEach(m => {
   if (!m) return;
   m.addEventListener('click', (e) => {
     if (e.target === m) m.close();

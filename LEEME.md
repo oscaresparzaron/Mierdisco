@@ -1,12 +1,26 @@
 # Mierdisco - novedades
 
 ## Que hay de nuevo
-- Cada peli tiene un campo `letterboxd` en peliculas.json (vacio al principio).
-- La web enseña estrellas + nota + enlace a Letterboxd en cada tarjeta, y se puede ordenar por nota.
-- Boton "Añadir películas" en el modo admin: pegas el JSON de DeepSeek, revisas, pones póster y enlace
+- Diseño oscuro moderno (todo en style.css).
+- El botón Vista / No vista va encima del póster, arriba a la derecha.
+- Debajo de los géneros hay un botón de Letterboxd con las estrellas y la nota. Si la peli no tiene enlace
+  pone "Sin LBXD". Si tiene enlace pero aún no hay nota pone "Letterboxd".
+- Se puede ordenar por nota de Letterboxd (mejor / peor).
+- Botón "Añadir películas" en el modo admin: pegas el JSON de DeepSeek, revisas, pones póster y enlace
   de Letterboxd y se guarda en Firebase. No hace falta tocar peliculas.json.
 - Los géneros solo pueden ser los que ya existen (lista cerrada).
-- Si una peli sin enlace sigue sin él, la web enseña "Buscar en Letterboxd".
+
+## Meter los enlaces de Letterboxd a todas (modo admin)
+1. Inicia sesión como admin. Arriba sale el botón "Enlaces rápidos (N)", con las pelis que faltan.
+2. Pulsa "1. Buscar en Letterboxd": se abre la búsqueda de esa peli en otra pestaña.
+3. Abre la peli correcta, copia la dirección de la barra del navegador (letterboxd.com/film/...) y pégala
+   en el campo. Se guarda sola y salta a la siguiente. También vale pulsar Enter.
+   Los enlaces cortos boxd.it NO valen: hay que copiar la dirección de la página de la peli.
+4. "Saltar" y "Anterior" para moverte. Al cerrar, las tarjetas se repintan.
+- Para una sola peli: pulsa su botón "Sin LBXD". El lápiz que aparece junto al botón cambia o quita el enlace.
+- Estos enlaces se guardan en Firebase (/enlaces_letterboxd). La Action los pasa a peliculas.json y
+  baja las notas en la siguiente pasada (como mucho 6 horas, o lánzala a mano desde Actions).
+- Hasta que pase la Action la peli enseña "Letterboxd" sin estrellas. Es normal.
 
 ## Como subirlo a GitHub
 1. Sustituye en el repo: index.html, script.js, style.css, peliculas.json.
@@ -24,9 +38,9 @@ Ejecutalo en tu ordenador (Python 3, sin instalar nada) y sube los cambios:
     git commit -m "Letterboxd" && git push
 
 ## Pelis que no encuentra solas
-Salen en el log de la Action (y en tools/pendientes.json). Pega su enlace a mano en el campo
-`letterboxd` de peliculas.json, con la forma https://letterboxd.com/film/nombre-de-la-peli/ .
-Los enlaces que pegues tu nunca se tocan.
+Salen en el log de la Action (y en tools/pendientes.json). Usa "Enlaces rápidos" o el botón "Sin LBXD"
+de la tarjeta. También puedes pegar el enlace a mano en el campo `letterboxd` de peliculas.json con la
+forma https://letterboxd.com/film/nombre-de-la-peli/ . Los enlaces que pongas tú nunca se tocan.
 
 ## Prompt de DeepSeek
 En el panel de admin, el boton "Copiar prompt para DeepSeek" copia prompt_deepseek.txt con la lista de

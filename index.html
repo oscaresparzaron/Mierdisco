@@ -18,6 +18,7 @@
     <div class="wrap">
       <div class="auth-bar">
         <span id="auth-estado" class="auth-bar__estado" hidden>Sesión: admin</span>
+        <button type="button" id="btn-rapido" class="btn btn--ghost btn--sm" hidden>Enlaces rápidos</button>
         <button type="button" id="btn-add-peliculas" class="btn btn--primary btn--sm" hidden>Añadir películas</button>
         <button type="button" id="btn-login" class="btn btn--ghost btn--sm">Iniciar sesión</button>
         <button type="button" id="btn-logout" class="btn btn--ghost btn--sm" hidden>Cerrar sesión</button>
@@ -203,6 +204,58 @@
       <button type="submit" class="btn btn--primary">Entrar</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="enlace-modal" class="modal modal--compacto">
+  <div class="modal__header">
+    <h2 class="modal__title">Enlace de Letterboxd</h2>
+    <button type="button" class="modal__close" aria-label="Cerrar" data-action="close-enlace">✕</button>
+  </div>
+  <form id="enlace-form" class="login-form" autocomplete="off">
+    <p id="enlace-pelicula" class="enlace-pelicula"></p>
+    <div>
+      <a id="enlace-buscar" class="btn btn--ghost btn--sm" href="https://letterboxd.com/" target="_blank" rel="noopener noreferrer">Buscar en Letterboxd</a>
+    </div>
+    <div class="field">
+      <label for="enlace-url">Enlace de la película</label>
+      <input type="text" inputmode="url" id="enlace-url" class="input" placeholder="https://letterboxd.com/film/..." spellcheck="false" required>
+    </div>
+    <p id="enlace-error" class="login-form__error" role="alert" hidden></p>
+    <div class="login-form__actions">
+      <button type="button" id="enlace-quitar" class="btn btn--ghost" hidden>Quitar enlace</button>
+      <button type="button" class="btn btn--ghost" data-action="close-enlace">Cancelar</button>
+      <button type="submit" class="btn btn--primary">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="rapido-modal" class="modal modal--compacto">
+  <div class="modal__header">
+    <h2 class="modal__title">Enlaces rápidos</h2>
+    <button type="button" class="modal__close" aria-label="Cerrar" data-action="close-rapido">✕</button>
+  </div>
+  <div class="rapido-body">
+    <p id="rapido-progreso" class="rapido-progreso" role="status"></p>
+
+    <div id="rapido-formulario" class="rapido-formulario">
+      <div id="rapido-peli" class="rapido-peli"></div>
+      <a id="rapido-buscar" class="btn btn--ghost" href="https://letterboxd.com/" target="_blank" rel="noopener noreferrer">1. Buscar en Letterboxd</a>
+      <div class="field">
+        <label for="rapido-url">2. Pega aquí el enlace de la película: se guarda solo y pasa a la siguiente</label>
+        <input type="text" inputmode="url" id="rapido-url" class="input" placeholder="https://letterboxd.com/film/..." spellcheck="false" autocomplete="off">
+      </div>
+      <p id="rapido-error" class="login-form__error" role="alert" hidden></p>
+      <div class="rapido-acciones">
+        <button type="button" id="rapido-anterior" class="btn btn--ghost btn--sm">Anterior</button>
+        <button type="button" id="rapido-saltar" class="btn btn--ghost btn--sm">Saltar</button>
+      </div>
+    </div>
+
+    <div id="rapido-fin" class="rapido-fin" hidden>
+      <p>Ya no quedan más películas por revisar en esta tanda.</p>
+      <button type="button" class="btn btn--primary" data-action="close-rapido">Cerrar</button>
+    </div>
+  </div>
 </dialog>
 
 <dialog id="add-modal" class="modal modal--add">
