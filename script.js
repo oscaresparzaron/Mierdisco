@@ -5,6 +5,8 @@
    Catálogo personal de cine. JavaScript vanilla, sin frameworks.
    Persistencia remota con Firebase Realtime Database.
    Selección temporal (solo pestaña) + elección aleatoria.
+   Notas de Letterboxd (notas.json, lo genera tools/actualizar_letterboxd.py).
+   Películas añadidas desde el panel de admin (Firebase, /peliculas_extra).
    ========================================================================== */
 
 const FIREBASE_URL = 'https://mierdisco-default-rtdb.europe-west1.firebasedatabase.app';
@@ -12,6 +14,10 @@ const FIREBASE_URL = 'https://mierdisco-default-rtdb.europe-west1.firebasedataba
 let peliculas = [];
 let estadosGuardados = {};
 let seleccionTemporal = []; // IDs — solo vive mientras la pestaña esté abierta
+let peliculasBase = [];     // películas de peliculas.json (sin procesar)
+let extras = [];            // películas añadidas desde el panel de admin (Firebase)
+let notasLetterboxd = {};   // { urlLetterboxd: { nota, votos, fecha } } (notas.json)
+let generosPermitidos = []; // categorías que ya existen en peliculas.json (lista cerrada)
 
 /* --------------------------------------------------------------------------
    Referencias al DOM
@@ -46,6 +52,19 @@ const loginForm = document.getElementById('login-form');
 const loginUsuario = document.getElementById('login-usuario');
 const loginPassword = document.getElementById('login-password');
 const loginError = document.getElementById('login-error');
+
+const btnAdd = document.getElementById('btn-add-peliculas');
+const addModal = document.getElementById('add-modal');
+const addPaso1 = document.getElementById('add-paso-1');
+const addPaso2 = document.getElementById('add-paso-2');
+const addJson = document.getElementById('add-json');
+const addError = document.getElementById('add-error');
+const addEstado = document.getElementById('add-estado');
+const addLista = document.getElementById('add-lista');
+const addAnalizar = document.getElementById('add-analizar');
+const addGuardar = document.getElementById('add-guardar');
+const addVolver = document.getElementById('add-volver');
+const addCopiarPrompt = document.getElementById('add-copiar-prompt');
 
 /* --------------------------------------------------------------------------
    Autenticación (solo admin puede cambiar Vista / No vista)
@@ -92,6 +111,7 @@ function actualizarUIAuth() {
   btnLogin.hidden = esAdmin;
   btnLogout.hidden = !esAdmin;
   authEstado.hidden = !esAdmin;
+  btnAdd.hidden = !esAdmin;
 }
 
 function mostrarErrorLogin(mensaje) {
@@ -132,6 +152,7 @@ async function enviarLogin(e) {
 
 function cerrarSesion() {
   esAdmin = false;
+  if (addModal.open) addModal.close();
   guardarSesion(false);
   actualizarUIAuth();
   applyFilters();
@@ -154,6 +175,24 @@ function normalizarGenero(genero) {
   if (!s) return '';
   if (s.toLowerCase() === 'guerra') return 'Bélico';
   return s;
+}
+
+/* Devuelve la URL canónica https://letterboxd.com/film/<slug>/ o '' si no es válida */
+function normalizarUrlLetterboxd(valor) {
+  const m = String(valor == null ? '' : valor).trim().match(/letterboxd\.com\/(?:[^\/\s]+\/)?film\/([a-z0-9][a-z0-9\-_]*)/i);
+  return m ? `https://letterboxd.com/film/${m[1].toLowerCase()}/` : '';
+}
+
+function urlBusquedaLetterboxd(pelicula) {
+  const consulta = `${pelicula.titulo_original || pelicula.titulo_es} ${pelicula.año || ''}`.trim();
+  return `https://letterboxd.com/search/films/${encodeURIComponent(consulta)}/`;
+}
+
+function leerNota(urlLetterboxd) {
+  const url = normalizarUrlLetterboxd(urlLetterboxd);
+  const dato = url ? notasLetterboxd[url] : null;
+  const nota = dato ? Number(dato.nota) : NaN;
+  return Number.isFinite(nota) && nota > 0 ? nota : null;
 }
 
 function escapeAttr(str) {
@@ -187,6 +226,39 @@ async function cargarEstadosGuardados() {
   } catch (e) {
     console.warn('No se pudieron cargar los estados:', e);
     estadosGuardados = {};
+  }
+}
+
+/* Películas añadidas desde el panel de admin */
+function esPeliculaValida(p) {
+  return p && typeof p === 'object' && typeof p.titulo_es === 'string' && p.titulo_es !== '' && Number(p.año) > 0;
+}
+
+async function cargarExtras() {
+  try {
+    const r = await fetch(`${FIREBASE_URL}/peliculas_extra.json`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const datos = (await r.json()) || {};
+    extras = Object.entries(datos)
+      .filter(([, p]) => esPeliculaValida(p))
+      .map(([clave, p]) => ({ ...p, _firebaseKey: clave, _extra: true }))
+      .sort((a, b) => (Number(a.añadida) || 0) - (Number(b.añadida) || 0));
+    console.info(`Películas del panel de admin: ${extras.length}`);
+  } catch (e) {
+    console.warn('No se pudieron cargar las películas del panel de admin:', e);
+    extras = [];
+  }
+}
+
+/* Notas de Letterboxd: las genera tools/actualizar_letterboxd.py (GitHub Actions) */
+async function cargarNotas() {
+  try {
+    const r = await fetch('notas.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    notasLetterboxd = (await r.json()) || {};
+  } catch (e) {
+    console.info('Sin notas de Letterboxd todavía (notas.json):', e.message);
+    notasLetterboxd = {};
   }
 }
 
@@ -249,13 +321,15 @@ async function cargarPeliculas() {
     const datos = await respuesta.json();
     if (!Array.isArray(datos)) throw new Error('El JSON no contiene un array de películas.');
 
-    await cargarEstadosGuardados();
+    await Promise.all([cargarEstadosGuardados(), cargarExtras(), cargarNotas()]);
 
     if (migrarEstadosAntiguos(datos)) {
       await guardarEstados();
     }
 
-    peliculas = datos.map((p, i) => prepararPelicula(p, i));
+    peliculasBase = datos;
+    generosPermitidos = calcularGenerosPermitidos(datos);
+    reconstruirCatalogo();
 
     const ids = peliculas.map(p => p._id);
     const duplicados = ids.filter((id, i) => ids.indexOf(id) !== i);
@@ -276,10 +350,30 @@ async function cargarPeliculas() {
   }
 }
 
+/* Las categorías válidas son las que ya existen en peliculas.json */
+function calcularGenerosPermitidos(datos) {
+  const set = new Set();
+  datos.forEach(p => {
+    (Array.isArray(p.generos) ? p.generos : []).forEach(g => {
+      const n = normalizarGenero(g);
+      if (n) set.add(n);
+    });
+  });
+  return [...set].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+}
+
+/* Junta peliculas.json + las añadidas desde el panel (que quedan al final = "más recientes") */
+function reconstruirCatalogo() {
+  peliculas = [...peliculasBase, ...extras].map((p, i) => prepararPelicula(p, i));
+}
+
 function prepararPelicula(pelicula, index) {
   const copia = { ...pelicula };
   copia._id = computeMovieId(pelicula);
   copia._index = index;
+  copia._extra = Boolean(pelicula._extra);
+  copia.letterboxd = normalizarUrlLetterboxd(pelicula.letterboxd);
+  copia._nota = leerNota(copia.letterboxd);
 
   const generos = Array.isArray(pelicula.generos) ? pelicula.generos : [];
   copia._generos = [...new Set(generos.map(normalizarGenero).filter(Boolean))];
@@ -296,6 +390,9 @@ function prepararPelicula(pelicula, index) {
    -------------------------------------------------------------------------- */
 
 function inicializarFiltros() {
+  const decadaPrevia = filtroDecada.value;
+  const generoPrevio = filtroGenero.value;
+
   const decadas = [
     ...new Set(
       peliculas
@@ -337,6 +434,10 @@ function inicializarFiltros() {
     opt.textContent = g;
     filtroGenero.appendChild(opt);
   });
+
+  // Al refrescar los filtros (p. ej. tras añadir películas) se conserva la selección
+  if ([...filtroDecada.options].some(o => o.value === decadaPrevia)) filtroDecada.value = decadaPrevia;
+  if ([...filtroGenero.options].some(o => o.value === generoPrevio)) filtroGenero.value = generoPrevio;
 }
 
 /* --------------------------------------------------------------------------
@@ -396,6 +497,15 @@ function peliculasFiltradas() {
    Aplicar filtros + ordenación + render
    -------------------------------------------------------------------------- */
 
+/* Las películas sin nota de Letterboxd van siempre al final */
+function compararNota(a, b, sentido) {
+  if (a._nota == null && b._nota == null) return a.titulo_es.localeCompare(b.titulo_es, 'es', { sensitivity: 'base' });
+  if (a._nota == null) return 1;
+  if (b._nota == null) return -1;
+  if (a._nota === b._nota) return a.titulo_es.localeCompare(b.titulo_es, 'es', { sensitivity: 'base' });
+  return sentido === 'desc' ? b._nota - a._nota : a._nota - b._nota;
+}
+
 function applyFilters() {
   const ordenSeleccionado = filtroOrden.value;
   const lista = peliculasFiltradas();
@@ -414,6 +524,10 @@ function applyFilters() {
         return (Number(a.duracion) || 0) - (Number(b.duracion) || 0);
       case 'duracion-desc':
         return (Number(b.duracion) || 0) - (Number(a.duracion) || 0);
+      case 'letterboxd-desc':
+        return compararNota(a, b, 'desc');
+      case 'letterboxd-asc':
+        return compararNota(a, b, 'asc');
       case 'json-asc':
         return a._index - b._index;
       case 'json-desc':
@@ -438,6 +552,48 @@ function renderizarPeliculas(lista) {
     fragmento.appendChild(crearTarjeta(pelicula));
   });
   grid.replaceChildren(fragmento);
+}
+
+/* Estrellas + nota + enlace a Letterboxd (tarjetas, aleatoria y selección temporal) */
+function crearBloqueLetterboxd(pelicula) {
+  const bloque = document.createElement('div');
+  bloque.className = 'letterboxd';
+
+  if (pelicula._nota != null) {
+    const estrellas = document.createElement('span');
+    estrellas.className = 'stars';
+    estrellas.setAttribute('role', 'img');
+    estrellas.setAttribute('aria-label', `Nota en Letterboxd: ${pelicula._nota.toFixed(2)} de 5`);
+    const relleno = document.createElement('span');
+    relleno.className = 'stars__fill';
+    relleno.setAttribute('aria-hidden', 'true');
+    relleno.textContent = '★★★★★';
+    relleno.style.setProperty('--pct', `${(pelicula._nota / 5) * 100}%`);
+    estrellas.appendChild(relleno);
+    bloque.appendChild(estrellas);
+
+    const nota = document.createElement('span');
+    nota.className = 'letterboxd__nota';
+    nota.textContent = pelicula._nota.toFixed(2);
+    bloque.appendChild(nota);
+  }
+
+  const enlace = document.createElement('a');
+  enlace.className = 'letterboxd__enlace';
+  enlace.target = '_blank';
+  enlace.rel = 'noopener noreferrer';
+  if (pelicula.letterboxd) {
+    enlace.href = pelicula.letterboxd;
+    enlace.textContent = 'Letterboxd';
+    enlace.setAttribute('aria-label', `Ver ${pelicula.titulo_es} en Letterboxd`);
+  } else {
+    enlace.href = urlBusquedaLetterboxd(pelicula);
+    enlace.textContent = 'Buscar en Letterboxd';
+    enlace.setAttribute('aria-label', `Buscar ${pelicula.titulo_es} en Letterboxd`);
+  }
+  bloque.appendChild(enlace);
+
+  return bloque;
 }
 
 function crearTarjeta(pelicula) {
@@ -502,6 +658,8 @@ function crearTarjeta(pelicula) {
     contenido.appendChild(contenedorGeneros);
   }
 
+  contenido.appendChild(crearBloqueLetterboxd(pelicula));
+
   // ─── Acciones: Vista + Añadir a watchlist ───
   const acciones = document.createElement('div');
   acciones.className = 'movie-card__actions';
@@ -529,6 +687,15 @@ function crearTarjeta(pelicula) {
   acciones.appendChild(botonAdd);
 
   contenido.appendChild(acciones);
+
+  if (esAdmin && pelicula._extra) {
+    const botonEliminar = document.createElement('button');
+    botonEliminar.type = 'button';
+    botonEliminar.className = 'movie-card__delete';
+    botonEliminar.textContent = 'Eliminar del catálogo';
+    botonEliminar.addEventListener('click', () => eliminarExtra(pelicula));
+    contenido.appendChild(botonEliminar);
+  }
 
   // ─── Toggle de sinopsis + sinopsis (debajo de las acciones) ───
   if (pelicula.sinopsis) {
@@ -737,6 +904,8 @@ function renderizarTemporal() {
         item.appendChild(generos);
       }
 
+      item.appendChild(crearBloqueLetterboxd(p));
+
       if (p.sinopsis) {
         const sin = document.createElement('p');
         sin.className = 'temporal-item__synopsis';
@@ -782,6 +951,8 @@ function mostrarRandom(pelicula) {
   if (partes.length) meta.textContent = partes.join(' · ');
   if (partes.length) randomContent.appendChild(meta);
 
+  if (!pelicula._extraExterna) randomContent.appendChild(crearBloqueLetterboxd(pelicula));
+
   if (pelicula.sinopsis) {
     const sin = document.createElement('p');
     sin.className = 'random-content__synopsis';
@@ -805,7 +976,7 @@ function randomDesdeSeleccion() {
   const lista = seleccionTemporal
     .map(id => {
       if (id.startsWith('custom:')) {
-        return { titulo_es: id.slice(7), _extra: true };
+        return { titulo_es: id.slice(7), _extraExterna: true };
       }
       return peliculas.find(p => p._id === id);
     })
@@ -855,6 +1026,373 @@ function limpiarFiltros() {
 }
 
 /* --------------------------------------------------------------------------
+   Panel de admin: añadir y eliminar películas
+   Las películas nuevas se guardan en Firebase (/peliculas_extra) y se mezclan
+   con peliculas.json al cargar la web, así que no hay que tocar el JSON.
+   -------------------------------------------------------------------------- */
+
+// Sinónimos habituales -> categoría que ya existe (solo se aplican si la categoría existe)
+const ALIAS_GENEROS = {
+  'guerra': 'Bélico', 'belica': 'Bélico', 'belico': 'Bélico',
+  'sci-fi': 'Ciencia ficción', 'sci fi': 'Ciencia ficción', 'science fiction': 'Ciencia ficción',
+  'policiaco': 'Crimen', 'policiaca': 'Crimen', 'policial': 'Crimen', 'gangsters': 'Crimen',
+  'noir': 'Cine negro', 'film noir': 'Cine negro', 'neo-noir': 'Cine negro',
+  'horror': 'Terror', 'biografia': 'Biográfico', 'biografica': 'Biográfico', 'biopic': 'Biográfico',
+  'historia': 'Histórico', 'historica': 'Histórico', 'deporte': 'Deportes', 'deportivo': 'Deportes',
+  'suspenso': 'Suspense', 'aventuras': 'Aventura', 'fantastico': 'Fantasía', 'fantastica': 'Fantasía',
+  'romantico': 'Romance', 'romantica': 'Romance', 'familiar': 'Familia',
+  'epica': 'Épico', 'epico': 'Épico'
+};
+
+let borradores = []; // películas analizadas, pendientes de guardar
+
+function mapearGenero(texto) {
+  const clave = normalizarTexto(normalizarGenero(texto));
+  if (!clave) return null;
+  const directo = generosPermitidos.find(g => normalizarTexto(g) === clave);
+  if (directo) return directo;
+  const alias = ALIAS_GENEROS[clave];
+  return alias && generosPermitidos.includes(alias) ? alias : null;
+}
+
+function aLista(valor) {
+  if (Array.isArray(valor)) return valor.map(v => String(v).trim()).filter(Boolean);
+  if (typeof valor === 'string' && valor.trim()) return [valor.trim()];
+  return [];
+}
+
+/* Acepta el JSON tal cual lo devuelve DeepSeek (con o sin ```json, con texto antes/después) */
+function extraerJson(texto) {
+  let t = String(texto || '').trim();
+  const inicio = t.search(/[\[{]/);
+  const fin = Math.max(t.lastIndexOf(']'), t.lastIndexOf('}'));
+  if (inicio < 0 || fin < inicio) throw new Error('No encuentro ningún JSON en el texto pegado.');
+  t = t.slice(inicio, fin + 1);
+  let datos;
+  try {
+    datos = JSON.parse(t);
+  } catch (e) {
+    throw new Error(`El JSON no es válido: ${e.message}`);
+  }
+  const lista = Array.isArray(datos) ? datos : [datos];
+  if (!lista.length) throw new Error('El JSON está vacío.');
+  return lista;
+}
+
+function crearBorrador(raw) {
+  const avisos = [];
+  const errores = [];
+  raw = raw && typeof raw === 'object' ? raw : {};
+
+  const titulo_es = typeof raw.titulo_es === 'string' ? raw.titulo_es : '';
+  if (!titulo_es.trim()) errores.push('Falta "titulo_es".');
+
+  const anio = Number(raw['año'] ?? raw.anio ?? raw.year);
+  if (!Number.isInteger(anio) || anio < 1880 || anio > 2100) errores.push('El año no es válido.');
+
+  const generosOriginales = aLista(raw.generos);
+  const generos = [];
+  const descartados = [];
+  generosOriginales.forEach(g => {
+    const m = mapearGenero(g);
+    if (!m) descartados.push(g);
+    else if (!generos.includes(m)) generos.push(m);
+  });
+  if (descartados.length) avisos.push(`Géneros que no existen en el catálogo y se han quitado: ${descartados.join(', ')}.`);
+
+  const duracion = Number(raw.duracion);
+  if (!(duracion > 0)) avisos.push('No hay duración válida.');
+  if (!String(raw.director || '').trim()) avisos.push('No hay director.');
+
+  const datos = {
+    titulo_es,
+    titulo_original: typeof raw.titulo_original === 'string' ? raw.titulo_original : titulo_es,
+    'año': anio,
+    decada: Number.isInteger(anio) ? Math.floor(anio / 10) * 10 : 0,
+    director: String(raw.director || '').trim(),
+    duracion: duracion > 0 ? Math.round(duracion) : 0,
+    pais: aLista(raw.pais),
+    generos,
+    subgeneros: aLista(raw.subgeneros),
+    sinopsis: String(raw.sinopsis || '').trim(),
+    vista: false,
+    caratula: String(raw.caratula || '').trim(),
+    letterboxd: normalizarUrlLetterboxd(raw.letterboxd)
+  };
+
+  let duplicada = false;
+  if (!errores.length) {
+    const id = computeMovieId(datos);
+    const orig = normalizarTexto(datos.titulo_original);
+    duplicada = [...peliculas].some(p => p._id === id || (normalizarTexto(p.titulo_original) === orig && Number(p.año) === anio));
+    if (duplicada) avisos.push('Ya hay una película igual en el catálogo. Se deja sin marcar.');
+  }
+
+  return { datos, avisos, errores, incluir: !errores.length && !duplicada };
+}
+
+function borradorGuardable(b) {
+  return b.incluir && !b.errores.length && b.datos.generos.length > 0;
+}
+
+function actualizarBotonGuardar() {
+  const n = borradores.filter(borradorGuardable).length;
+  addGuardar.disabled = n === 0;
+  addGuardar.textContent = n === 1 ? 'Guardar 1 película' : `Guardar ${n} películas`;
+}
+
+function mostrarErrorAdd(mensaje) {
+  addError.textContent = mensaje;
+  addError.hidden = !mensaje;
+}
+
+function mostrarEstadoAdd(mensaje) {
+  addEstado.textContent = mensaje;
+  addEstado.hidden = !mensaje;
+}
+
+function abrirAdd() {
+  if (!esAdmin) return;
+  mostrarErrorAdd('');
+  irAPaso(1);
+  addModal.showModal();
+  addJson.focus();
+}
+
+function irAPaso(paso) {
+  addPaso1.hidden = paso !== 1;
+  addPaso2.hidden = paso !== 2;
+  addAnalizar.hidden = paso !== 1;
+  addGuardar.hidden = paso !== 2;
+  addVolver.hidden = paso !== 2;
+}
+
+function analizarJson() {
+  mostrarErrorAdd('');
+  mostrarEstadoAdd('');
+  try {
+    borradores = extraerJson(addJson.value).map(crearBorrador);
+  } catch (e) {
+    mostrarErrorAdd(e.message);
+    return;
+  }
+  renderizarBorradores();
+  irAPaso(2);
+}
+
+function crearChipGenero(borrador, genero) {
+  const chip = document.createElement('span');
+  chip.className = 'add-chip';
+  chip.textContent = genero;
+  const quitar = document.createElement('button');
+  quitar.type = 'button';
+  quitar.className = 'add-chip__quitar';
+  quitar.textContent = '×';
+  quitar.setAttribute('aria-label', `Quitar el género ${genero}`);
+  quitar.addEventListener('click', () => {
+    borrador.datos.generos = borrador.datos.generos.filter(g => g !== genero);
+    renderizarBorradores();
+  });
+  chip.appendChild(quitar);
+  return chip;
+}
+
+function crearCampoUrl(etiqueta, valor, placeholder, alCambiar) {
+  const campo = document.createElement('div');
+  campo.className = 'field';
+  const label = document.createElement('label');
+  label.textContent = etiqueta;
+  const input = document.createElement('input');
+  input.type = 'url';
+  input.className = 'input';
+  input.placeholder = placeholder;
+  input.value = valor;
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.addEventListener('input', () => alCambiar(input.value.trim()));
+  label.appendChild(input);
+  campo.appendChild(label);
+  return campo;
+}
+
+function renderizarBorradores() {
+  addLista.replaceChildren();
+
+  borradores.forEach(b => {
+    const fila = document.createElement('article');
+    fila.className = 'add-row' + (b.errores.length ? ' add-row--error' : '');
+
+    const cabecera = document.createElement('label');
+    cabecera.className = 'add-row__cabecera';
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = b.incluir;
+    check.disabled = b.errores.length > 0;
+    check.addEventListener('change', () => {
+      b.incluir = check.checked;
+      actualizarBotonGuardar();
+    });
+    const titulo = document.createElement('span');
+    titulo.className = 'add-row__titulo';
+    titulo.textContent = b.datos.titulo_es || '(sin título)';
+    const detalle = document.createElement('span');
+    detalle.className = 'add-row__detalle';
+    detalle.textContent = [b.datos.titulo_original !== b.datos.titulo_es ? b.datos.titulo_original : '', b.datos.año || '', b.datos.director]
+      .filter(Boolean).join(' · ');
+    cabecera.append(check, titulo, detalle);
+    fila.appendChild(cabecera);
+
+    [...b.errores, ...b.avisos].forEach((texto, i) => {
+      const p = document.createElement('p');
+      p.className = i < b.errores.length ? 'add-row__error' : 'add-row__aviso';
+      p.textContent = texto;
+      fila.appendChild(p);
+    });
+
+    if (!b.errores.length) {
+      // Géneros: solo se pueden elegir los que ya existen
+      const generos = document.createElement('div');
+      generos.className = 'add-chips';
+      b.datos.generos.forEach(g => generos.appendChild(crearChipGenero(b, g)));
+
+      const disponibles = generosPermitidos.filter(g => !b.datos.generos.includes(g));
+      if (disponibles.length) {
+        const selector = document.createElement('select');
+        selector.className = 'select add-chips__selector';
+        selector.setAttribute('aria-label', `Añadir género a ${b.datos.titulo_es}`);
+        const base = document.createElement('option');
+        base.value = '';
+        base.textContent = '+ género';
+        selector.appendChild(base);
+        disponibles.forEach(g => {
+          const o = document.createElement('option');
+          o.value = g;
+          o.textContent = g;
+          selector.appendChild(o);
+        });
+        selector.addEventListener('change', () => {
+          if (!selector.value) return;
+          b.datos.generos.push(selector.value);
+          renderizarBorradores();
+        });
+        generos.appendChild(selector);
+      }
+      fila.appendChild(generos);
+
+      if (!b.datos.generos.length) {
+        const p = document.createElement('p');
+        p.className = 'add-row__error';
+        p.textContent = 'Elige al menos un género.';
+        fila.appendChild(p);
+      }
+
+      const campos = document.createElement('div');
+      campos.className = 'add-row__campos';
+      campos.appendChild(crearCampoUrl('Póster (enlace a la imagen)', b.datos.caratula, 'https://a.ltrbxd.com/...', v => { b.datos.caratula = v; }));
+      const campoLb = crearCampoUrl('Enlace de Letterboxd', b.datos.letterboxd, 'https://letterboxd.com/film/...', v => { b.datos.letterboxd = v; });
+      campos.appendChild(campoLb);
+      fila.appendChild(campos);
+    }
+
+    addLista.appendChild(fila);
+  });
+
+  actualizarBotonGuardar();
+}
+
+async function guardarBorradores() {
+  const lista = borradores.filter(borradorGuardable);
+  if (!lista.length) return;
+
+  // Validar los enlaces de Letterboxd antes de guardar nada
+  for (const b of lista) {
+    const crudo = String(b.datos.letterboxd || '').trim();
+    if (crudo && !normalizarUrlLetterboxd(crudo)) {
+      mostrarErrorAdd(`El enlace de Letterboxd de "${b.datos.titulo_es}" no es de una película (debe ser letterboxd.com/film/...).`);
+      return;
+    }
+  }
+  mostrarErrorAdd('');
+
+  addGuardar.disabled = true;
+  addGuardar.textContent = 'Guardando…';
+  const ahora = Date.now();
+  const guardadas = [];
+  const fallidas = [];
+
+  for (let i = 0; i < lista.length; i++) {
+    const d = lista[i].datos;
+    const registro = { ...d, letterboxd: normalizarUrlLetterboxd(d.letterboxd), 'añadida': ahora + i };
+    const id = computeMovieId(registro);
+    try {
+      const r = await fetch(`${FIREBASE_URL}/peliculas_extra/${id}.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(registro)
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      guardadas.push({ ...registro, _firebaseKey: id, _extra: true });
+      lista[i].guardada = true;
+    } catch (e) {
+      console.error('No se pudo guardar', registro.titulo_es, e);
+      fallidas.push(registro.titulo_es);
+    }
+  }
+
+  if (guardadas.length) {
+    extras = [...extras, ...guardadas];
+    reconstruirCatalogo();
+    inicializarFiltros();
+    applyFilters();
+  }
+
+  borradores = borradores.filter(b => !b.guardada);
+  if (fallidas.length) {
+    mostrarErrorAdd(`No se pudieron guardar: ${fallidas.join(', ')}. Revisa la conexión y vuelve a intentarlo.`);
+    renderizarBorradores();
+  } else {
+    addJson.value = '';
+    irAPaso(1);
+    mostrarEstadoAdd(`Guardadas ${guardadas.length} película${guardadas.length === 1 ? '' : 's'}. El enlace y la nota de Letterboxd se completan solos en la siguiente actualización automática.`);
+  }
+}
+
+async function eliminarExtra(pelicula) {
+  if (!esAdmin || !pelicula._extra) return;
+  if (!confirm(`¿Eliminar "${pelicula.titulo_es}" del catálogo? Esta acción no se puede deshacer.`)) return;
+  try {
+    const r = await fetch(`${FIREBASE_URL}/peliculas_extra/${pelicula._firebaseKey || pelicula._id}.json`, { method: 'DELETE' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    console.error('No se pudo eliminar:', e);
+    alert('No se pudo eliminar la película. Inténtalo de nuevo.');
+    return;
+  }
+  extras = extras.filter(x => x._firebaseKey !== (pelicula._firebaseKey || pelicula._id));
+  seleccionTemporal = seleccionTemporal.filter(id => id !== pelicula._id);
+  reconstruirCatalogo();
+  inicializarFiltros();
+  applyFilters();
+  actualizarFabTemporal();
+}
+
+/* Copia el prompt de DeepSeek (prompt_deepseek.txt) con la lista de géneros actual */
+async function copiarPrompt() {
+  const original = addCopiarPrompt.textContent;
+  try {
+    const r = await fetch('prompt_deepseek.txt', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const texto = (await r.text()).replace(/\{\{GENEROS\}\}/g, generosPermitidos.join(', '));
+    await navigator.clipboard.writeText(texto);
+    addCopiarPrompt.textContent = 'Prompt copiado';
+  } catch (e) {
+    console.error(e);
+    addCopiarPrompt.textContent = 'No se pudo copiar';
+  }
+  setTimeout(() => { addCopiarPrompt.textContent = original; }, 2000);
+}
+
+/* --------------------------------------------------------------------------
    Eventos e inicialización
    -------------------------------------------------------------------------- */
 
@@ -866,6 +1404,13 @@ filtroOrden.addEventListener('change', applyFilters);
 if (filtroDuracion) filtroDuracion.addEventListener('change', applyFilters);
 btnLimpiar.addEventListener('click', limpiarFiltros);
 if (btnRandomFiltros) btnRandomFiltros.addEventListener('click', randomDesdeFiltros);
+
+// Panel de admin: añadir películas
+btnAdd.addEventListener('click', abrirAdd);
+addAnalizar.addEventListener('click', analizarJson);
+addGuardar.addEventListener('click', guardarBorradores);
+addVolver.addEventListener('click', () => { mostrarErrorAdd(''); irAPaso(1); });
+addCopiarPrompt.addEventListener('click', copiarPrompt);
 
 // Login / logout
 btnLogin.addEventListener('click', abrirLogin);
@@ -913,9 +1458,11 @@ document.addEventListener('click', (e) => {
   if (a === 'random-temporal') randomDesdeSeleccion();
   if (a === 'close-random' && randomModal) randomModal.close();
   if (a === 'close-login' && loginModal) loginModal.close();
+  if (a === 'close-add' && addModal) addModal.close();
 });
 
 // Cerrar modales al hacer click en el backdrop
+// (el panel de añadir no se cierra al pulsar fuera, para no perder el JSON pegado)
 [temporalModal, randomModal, loginModal].forEach(m => {
   if (!m) return;
   m.addEventListener('click', (e) => {

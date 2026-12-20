@@ -18,6 +18,7 @@
     <div class="wrap">
       <div class="auth-bar">
         <span id="auth-estado" class="auth-bar__estado" hidden>Sesión: admin</span>
+        <button type="button" id="btn-add-peliculas" class="btn btn--primary btn--sm" hidden>Añadir películas</button>
         <button type="button" id="btn-login" class="btn btn--ghost btn--sm">Iniciar sesión</button>
         <button type="button" id="btn-logout" class="btn btn--ghost btn--sm" hidden>Cerrar sesión</button>
       </div>
@@ -94,6 +95,8 @@
               <option value="anio-desc">Año más reciente</option>
               <option value="duracion-asc">Duración más corta</option>
               <option value="duracion-desc">Duración más larga</option>
+              <option value="letterboxd-desc">Letterboxd: mejor nota</option>
+              <option value="letterboxd-asc">Letterboxd: peor nota</option>
               <option value="json-desc" selected>Añadidas recientemente</option>
             </select>
           </div>
@@ -200,6 +203,50 @@
       <button type="submit" class="btn btn--primary">Entrar</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="add-modal" class="modal modal--add">
+  <div class="modal__header">
+    <h2 class="modal__title">Añadir películas</h2>
+    <button type="button" class="modal__close" aria-label="Cerrar" data-action="close-add">✕</button>
+  </div>
+
+  <div class="add-body">
+    <p id="add-error" class="login-form__error" role="alert" hidden></p>
+    <p id="add-estado" class="add-ok" role="status" hidden></p>
+
+    <section id="add-paso-1" class="add-paso">
+      <p class="add-ayuda">
+        1) Copia el prompt, pásaselo a DeepSeek con los nombres de los archivos y pega aquí el JSON que te devuelva.
+        Solo se aceptan las categorías que ya existen en el catálogo.
+      </p>
+      <div>
+        <button type="button" id="add-copiar-prompt" class="btn btn--ghost btn--sm">Copiar prompt para DeepSeek</button>
+      </div>
+      <textarea
+        id="add-json"
+        class="input add-json"
+        rows="10"
+        spellcheck="false"
+        aria-label="JSON de las películas"
+        placeholder='[ { "titulo_es": "...", "titulo_original": "...", "año": 1999, ... } ]'
+      ></textarea>
+    </section>
+
+    <section id="add-paso-2" class="add-paso" hidden>
+      <p class="add-ayuda">
+        2) Revisa los datos, ajusta los géneros si hace falta y pega el enlace del póster y el de Letterboxd de cada película.
+      </p>
+      <div id="add-lista" class="add-lista"></div>
+    </section>
+  </div>
+
+  <div class="modal__actions">
+    <button type="button" class="btn btn--ghost" data-action="close-add">Cerrar</button>
+    <button type="button" id="add-volver" class="btn btn--ghost" hidden>Volver</button>
+    <button type="button" id="add-analizar" class="btn btn--primary">Analizar</button>
+    <button type="button" id="add-guardar" class="btn btn--primary" hidden>Guardar</button>
+  </div>
 </dialog>
   <script src="script.js"></script>
 </body>

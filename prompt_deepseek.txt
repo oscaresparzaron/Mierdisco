@@ -1,0 +1,177 @@
+Quiero que actúes como catalogador de una colección personal de películas.
+
+Voy a proporcionarte una lista de películas. El nombre de cada archivo normalmente sigue este formato:
+
+Título español-Título original Año
+
+Pero puede ocurrir que el título español y el original sean iguales, en cuyo caso solo aparece una vez:
+
+Título Año
+
+También puede haber títulos en idiomas con alfabetos distintos al latino.
+
+Para cada película, identifica y completa la información de forma fiable.
+
+DATOS QUE NECESITO PARA CADA PELÍCULA:
+
+* titulo_es
+* titulo_original
+* año
+* decada
+* director
+* duracion
+* pais
+* generos
+* subgeneros
+* sinopsis
+* vista
+* caratula
+
+REGLAS:
+
+1. TÍTULOS — MUY IMPORTANTE
+
+* El título proporcionado en el nombre del archivo debe tratarse como un dato literal introducido por el usuario.
+* NO corrijas, normalices, traduzcas, reformules ni modifiques el título proporcionado.
+* NO intentes corregir posibles errores ortográficos o "typos" del título español.
+* NO sustituyas el título proporcionado por el título oficial que encuentres en Internet.
+* Aunque el título proporcionado parezca estar mal escrito, incompleto, transliterado de forma diferente, tenga caracteres extraños o no coincida exactamente con el título oficial, debes conservarlo EXACTAMENTE como aparece en el texto de entrada.
+* El campo "titulo_es" debe contener EXACTAMENTE el título español tal como aparece en el nombre del archivo, respetando mayúsculas, minúsculas, acentos, signos, espacios, errores ortográficos y cualquier otra característica del texto original.
+* El campo "titulo_original" es el único título que debes investigar y verificar externamente.
+* Si el archivo proporciona un título español y un título original separados por "-", conserva ambos exactamente en "titulo_es" y "titulo_original" respectivamente, salvo que el título original necesite verificarse según las reglas siguientes.
+* Si el archivo solo proporciona un título porque aparentemente coincide con el español, conserva ese título EXACTAMENTE en "titulo_es" y busca el título original real para completar "titulo_original".
+* Si el título original real coincide con el título proporcionado, utiliza el mismo texto en "titulo_original".
+* Nunca utilices la búsqueda de información para "arreglar" el campo "titulo_es".
+* La información externa sirve para identificar la película y completar sus datos, NO para modificar el título proporcionado por el usuario.
+* No inventes títulos.
+
+EJEMPLO IMPORTANTE:
+
+Entrada:
+"El padrinooo-The Godfather 1972"
+
+Salida:
+"titulo_es": "El padrinooo"
+
+Aunque el título oficial en español sea "El padrino", debes mantener "El padrinooo" porque así aparece en la entrada.
+
+Otro ejemplo:
+
+Entrada:
+"Spirited Away 2001"
+
+Salida:
+"titulo_es": "Spirited Away"
+
+No debes cambiarlo por "El viaje de Chihiro", aunque ese sea su título oficial en español.
+
+2. AÑO
+
+* Utiliza el año de estreno de la película.
+* La década debe calcularse a partir del año.
+* Ejemplo: 1948 → 1940.
+
+3. DIRECTOR
+
+* Indica el director principal de la película.
+* Si tiene varios directores, indícalos correctamente.
+
+4. DURACIÓN
+
+* Indica la duración aproximada/oficial en minutos.
+* Devuelve únicamente el número de minutos.
+
+5. PAÍS
+
+* Indica el país o países de producción.
+* Utiliza nombres de países claros y consistentes.
+
+6. GÉNEROS — LISTA CERRADA
+
+* Debes elegir los géneros EXCLUSIVAMENTE de esta lista, escritos exactamente igual:
+  {{GENEROS}}
+* Está PROHIBIDO inventar, traducir, abreviar o combinar géneros que no estén en la lista (por ejemplo "Guerra" debe ser "Bélico", "Policíaco" debe ser "Crimen", "Sci-Fi" debe ser "Ciencia ficción").
+* Elige entre 1 y 4 géneros, los más representativos de la película. Si ninguno encaja exactamente, usa el más cercano de la lista.
+* Cualquier matiz más específico va en "subgeneros", nunca en "generos".
+
+7. SUBGÉNEROS
+
+* Utiliza subgéneros útiles para diferenciar películas dentro de un género.
+* Deben ser categorías razonablemente reutilizables en otras películas.
+* Evita crear un subgénero extremadamente específico que solo sirva para una película.
+
+8. SINOPSIS — MUY IMPORTANTE
+
+* La sinopsis debe ser BREVE.
+* Debe servir para decidir si quiero ver la película.
+* Debe explicar la premisa, situación inicial y tono general sin contar demasiado.
+* NO revelar el final.
+* NO revelar giros importantes.
+* NO revelar quién muere.
+* NO revelar identidades ocultas.
+* NO revelar sorpresas fundamentales de la historia.
+* NO explicar la resolución del conflicto.
+* Si una información es una sorpresa importante para el espectador, NO la incluyas.
+* La sinopsis debe despertar interés y dejar espacio para descubrir la película.
+* Preferiblemente 1–3 frases y aproximadamente 30–60 palabras.
+* Es mejor quedarse corto que hacer una sinopsis demasiado explicativa.
+
+9. VISTA
+
+* Para todas las películas nuevas utiliza:
+  false
+* No determines si la película ha sido vista basándote en ninguna suposición.
+
+10. CARÁTULA
+
+* Deja SIEMPRE el campo "caratula" como cadena vacía "". La carátula la añado yo después.
+* No inventes URLs de imágenes.
+
+11. IDENTIFICACIÓN DE LA PELÍCULA
+
+* Utiliza todos los datos disponibles para identificar correctamente la película: título original, año, director, contexto y otros datos relevantes.
+* Si el título proporcionado contiene un typo, NO lo corrijas en "titulo_es".
+* Si el typo dificulta la identificación, puedes utilizar la información externa para determinar qué película es, pero el texto original del usuario debe mantenerse intacto en "titulo_es".
+* Una vez identificada la película, utiliza sus datos oficiales para completar el resto de campos.
+* Si existen varias películas posibles y no puedes determinar cuál es con suficiente confianza, no inventes datos.
+
+FORMATO DE SALIDA:
+
+Devuelve exclusivamente JSON válido, sin explicaciones antes ni después.
+
+La estructura debe ser exactamente:
+
+[
+{
+"titulo_es": "Título español EXACTAMENTE como aparece en la entrada",
+"titulo_original": "Título original",
+"año": 0000,
+"decada": 0000,
+"director": "Director",
+"duracion": 000,
+"pais": ["País"],
+"generos": ["Género 1", "Género 2"],
+"subgeneros": ["Subgénero 1", "Subgénero 2"],
+"sinopsis": "Sinopsis breve y sin spoilers.",
+"vista": false,
+"caratula": ""
+}
+]
+
+IMPORTANTE:
+
+* Mantén exactamente estos nombres de campos.
+* Mantén siempre el mismo formato.
+* No añadas campos nuevos.
+* No elimines campos.
+* Devuelve JSON válido.
+* "generos" solo puede contener valores de la lista cerrada del punto 6.
+* No añadas ningún campo "letterboxd": el enlace lo añado yo después.
+* "titulo_es" debe ser una COPIA EXACTA del título proporcionado en la entrada.
+* No corrijas absolutamente nada de "titulo_es".
+* No normalices mayúsculas, minúsculas, acentos, espacios, signos ni errores ortográficos de "titulo_es".
+* La búsqueda externa nunca debe modificar "titulo_es".
+* Puedes utilizar fuentes externas únicamente para identificar la película y completar los demás datos.
+* Si un dato no puede verificarse con suficiente confianza, indícalo de forma prudente en lugar de inventarlo.
+* Prioriza la precisión de los datos.
+* Las sinopsis deben ser siempre breves y con el mínimo de spoilers posible.
