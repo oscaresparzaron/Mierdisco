@@ -1356,6 +1356,44 @@ a.lbxd:hover {
   gap: 0.5rem;
 }
 
+.enlace-poster {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+.enlace-poster .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.enlace-preview {
+  width: 56px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  flex-shrink: 0;
+}
+
+.enlace-aviso {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--color-warning);
+}
+
+.enlace-buscar {
+  align-self: flex-start;
+  font-size: 0.82rem;
+  color: var(--color-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.enlace-buscar:hover {
+  color: var(--color-accent-hover);
+}
+
 .enlace-pelicula {
   margin: 0;
   padding-top: var(--space-md);

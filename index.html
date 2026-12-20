@@ -208,17 +208,23 @@
 
 <dialog id="enlace-modal" class="modal modal--compacto">
   <div class="modal__header">
-    <h2 class="modal__title">Enlace de Letterboxd</h2>
+    <h2 class="modal__title">Editar película</h2>
     <button type="button" class="modal__close" aria-label="Cerrar" data-action="close-enlace">✕</button>
   </div>
   <form id="enlace-form" class="login-form" autocomplete="off">
     <p id="enlace-pelicula" class="enlace-pelicula"></p>
-    <div>
-      <a id="enlace-buscar" class="btn btn--ghost btn--sm" href="https://letterboxd.com/" target="_blank" rel="noopener noreferrer">Buscar en Letterboxd</a>
+    <div class="field">
+      <label for="enlace-caratula">Póster (enlace a la imagen)</label>
+      <div class="enlace-poster">
+        <img id="enlace-preview" class="enlace-preview" alt="Vista previa del póster" hidden>
+        <input type="text" inputmode="url" id="enlace-caratula" class="input" placeholder="https://a.ltrbxd.com/..." spellcheck="false">
+      </div>
+      <p id="enlace-preview-aviso" class="enlace-aviso" hidden>No se puede cargar esa imagen. Revisa que el enlace sea el de la imagen.</p>
     </div>
     <div class="field">
-      <label for="enlace-url">Enlace de la película</label>
-      <input type="text" inputmode="url" id="enlace-url" class="input" placeholder="https://letterboxd.com/film/..." spellcheck="false" required>
+      <label for="enlace-url">Enlace de Letterboxd</label>
+      <input type="text" inputmode="url" id="enlace-url" class="input" placeholder="https://letterboxd.com/film/..." spellcheck="false">
+      <a id="enlace-buscar" class="enlace-buscar" href="https://letterboxd.com/" target="_blank" rel="noopener noreferrer">Buscar esta peli en Letterboxd</a>
     </div>
     <p id="enlace-error" class="login-form__error" role="alert" hidden></p>
     <div class="login-form__actions">

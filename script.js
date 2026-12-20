@@ -18,6 +18,7 @@ let peliculasBase = [];     // películas de peliculas.json (sin procesar)
 let extras = [];            // películas añadidas desde el panel de admin (Firebase)
 let notasLetterboxd = {};   // { urlLetterboxd: { nota, votos, fecha } } (notas.json)
 let enlacesGuardados = {};  // { idPelicula: urlLetterboxd } puestos desde la web (Firebase /enlaces_letterboxd)
+let caratulasGuardadas = {}; // { idPelicula: urlPoster } editados desde la web (Firebase /caratulas)
 let generosPermitidos = []; // categorías que ya existen en peliculas.json (lista cerrada)
 
 /* --------------------------------------------------------------------------
@@ -62,6 +63,9 @@ const enlaceBuscar = document.getElementById('enlace-buscar');
 const enlaceUrl = document.getElementById('enlace-url');
 const enlaceError = document.getElementById('enlace-error');
 const enlaceQuitar = document.getElementById('enlace-quitar');
+const enlaceCaratula = document.getElementById('enlace-caratula');
+const enlacePreview = document.getElementById('enlace-preview');
+const enlacePreviewAviso = document.getElementById('enlace-preview-aviso');
 const rapidoModal = document.getElementById('rapido-modal');
 const rapidoProgreso = document.getElementById('rapido-progreso');
 const rapidoPeli = document.getElementById('rapido-peli');
@@ -288,6 +292,18 @@ async function cargarEnlaces() {
   }
 }
 
+/* Pósters editados desde la web (modo admin): mandan sobre el caratula del JSON */
+async function cargarCaratulas() {
+  try {
+    const r = await fetch(`${FIREBASE_URL}/caratulas.json`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    caratulasGuardadas = (await r.json()) || {};
+  } catch (e) {
+    console.warn('No se pudieron cargar los pósters editados:', e);
+    caratulasGuardadas = {};
+  }
+}
+
 /* Notas de Letterboxd: las genera actualizar_letterboxd.py (GitHub Actions) */
 async function cargarNotas() {
   try {
@@ -359,7 +375,7 @@ async function cargarPeliculas() {
     const datos = await respuesta.json();
     if (!Array.isArray(datos)) throw new Error('El JSON no contiene un array de películas.');
 
-    await Promise.all([cargarEstadosGuardados(), cargarExtras(), cargarNotas(), cargarEnlaces()]);
+    await Promise.all([cargarEstadosGuardados(), cargarExtras(), cargarNotas(), cargarEnlaces(), cargarCaratulas()]);
 
     if (migrarEstadosAntiguos(datos)) {
       await guardarEstados();
@@ -415,6 +431,10 @@ function prepararPelicula(pelicula, index) {
     Object.prototype.hasOwnProperty.call(enlacesGuardados, copia._id) ? enlacesGuardados[copia._id] : pelicula.letterboxd
   );
   copia._nota = leerNota(copia.letterboxd);
+  // Un póster editado desde la web manda sobre el del JSON (incluso para quitarlo: valor vacío)
+  copia.caratula = String(
+    Object.prototype.hasOwnProperty.call(caratulasGuardadas, copia._id) ? caratulasGuardadas[copia._id] : (pelicula.caratula || '')
+  ).trim();
 
   const generos = Array.isArray(pelicula.generos) ? pelicula.generos : [];
   copia._generos = [...new Set(generos.map(normalizarGenero).filter(Boolean))];
@@ -743,13 +763,13 @@ function crearTarjeta(pelicula) {
 
   acciones.appendChild(crearBotonLetterboxd(pelicula, true));
 
-  if (esAdmin && pelicula.letterboxd) {
+  if (esAdmin) {
     const botonEditar = document.createElement('button');
     botonEditar.type = 'button';
     botonEditar.className = 'movie-card__edit-link';
     botonEditar.textContent = '✎';
-    botonEditar.title = 'Cambiar el enlace de Letterboxd';
-    botonEditar.setAttribute('aria-label', `Cambiar el enlace de Letterboxd de ${pelicula.titulo_es}`);
+    botonEditar.title = 'Editar póster y enlace de Letterboxd';
+    botonEditar.setAttribute('aria-label', `Editar póster y enlace de Letterboxd de ${pelicula.titulo_es}`);
     botonEditar.addEventListener('click', () => abrirEnlace(pelicula));
     acciones.appendChild(botonEditar);
   }
@@ -1117,21 +1137,54 @@ function limpiarFiltros() {
 
 let enlaceActual = null;
 
-/* Guarda (o quita, con url vacía) el enlace de una película. Lanza error si falla. */
-async function guardarEnlace(pelicula, url) {
-  const r = await fetch(`${FIREBASE_URL}/enlaces_letterboxd/${pelicula._id}.json`, {
+/* Guarda en Firebase un valor por película (/<ruta>/<id>). Lanza error si falla. */
+async function guardarValorPelicula(ruta, pelicula, valor) {
+  const r = await fetch(`${FIREBASE_URL}/${ruta}/${pelicula._id}.json`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(url)
+    body: JSON.stringify(valor)
   });
   if (!r.ok) throw new Error('HTTP ' + r.status);
+}
+
+/* Guarda (o quita, con url vacía) el enlace de una película. */
+async function guardarEnlace(pelicula, url) {
+  await guardarValorPelicula('enlaces_letterboxd', pelicula, url);
   enlacesGuardados[pelicula._id] = url;
   pelicula.letterboxd = url;
   pelicula._nota = leerNota(url);
 }
 
+/* Guarda (o quita, con url vacía) el póster de una película. */
+async function guardarCaratula(pelicula, url) {
+  await guardarValorPelicula('caratulas', pelicula, url);
+  caratulasGuardadas[pelicula._id] = url;
+  pelicula.caratula = url;
+}
+
 function peliculaConEnlace(url, excepto) {
   return peliculas.find(p => p !== excepto && p.letterboxd === url);
+}
+
+/* Devuelve la URL del póster limpia, '' si está vacía o null si no es una dirección http(s) */
+function normalizarUrlPoster(valor) {
+  const url = String(valor == null ? '' : valor).trim();
+  if (!url) return '';
+  return /^https?:\/\/[^\s]+$/i.test(url) ? url : null;
+}
+
+let previewTemporizador = null;
+
+function actualizarPreview() {
+  const url = normalizarUrlPoster(enlaceCaratula.value);
+  enlacePreviewAviso.hidden = true;
+  if (!url) {
+    enlacePreview.hidden = true;
+    enlacePreview.removeAttribute('src');
+    return;
+  }
+  enlacePreview.hidden = false;
+  enlacePreview.src = url;
 }
 
 function abrirEnlace(pelicula) {
@@ -1140,8 +1193,10 @@ function abrirEnlace(pelicula) {
   enlacePelicula.textContent = `${pelicula.titulo_es} (${pelicula.año})`;
   enlaceBuscar.href = urlBusquedaLetterboxd(pelicula);
   enlaceUrl.value = pelicula.letterboxd || '';
+  enlaceCaratula.value = pelicula.caratula || '';
   enlaceQuitar.hidden = !pelicula.letterboxd;
   enlaceError.hidden = true;
+  actualizarPreview();
   enlaceModal.showModal();
   enlaceUrl.focus();
   enlaceUrl.select();
@@ -1149,18 +1204,28 @@ function abrirEnlace(pelicula) {
 
 async function enviarEnlace(e) {
   e.preventDefault();
-  const url = normalizarUrlLetterboxd(enlaceUrl.value);
-  if (!url) {
-    mostrarError(enlaceError, 'Ese enlace no vale: debe ser de la página de la película (letterboxd.com/film/...). Los enlaces cortos boxd.it no sirven.');
+  const crudoLb = enlaceUrl.value.trim();
+  const url = crudoLb ? normalizarUrlLetterboxd(crudoLb) : '';
+  if (crudoLb && !url) {
+    mostrarError(enlaceError, 'Ese enlace de Letterboxd no vale: debe ser de la página de la película (letterboxd.com/film/...). Los enlaces cortos boxd.it no sirven.');
     return;
   }
-  const repetida = peliculaConEnlace(url, enlaceActual);
-  if (repetida) {
-    mostrarError(enlaceError, `Ese enlace ya lo tiene "${repetida.titulo_es}" (${repetida.año}).`);
+  const poster = normalizarUrlPoster(enlaceCaratula.value);
+  if (poster === null) {
+    mostrarError(enlaceError, 'El enlace del póster debe empezar por http:// o https:// y ser la dirección de una imagen.');
     return;
+  }
+  if (url) {
+    const repetida = peliculaConEnlace(url, enlaceActual);
+    if (repetida) {
+      mostrarError(enlaceError, `Ese enlace de Letterboxd ya lo tiene "${repetida.titulo_es}" (${repetida.año}).`);
+      return;
+    }
   }
   try {
-    await guardarEnlace(enlaceActual, url);
+    // Solo se escribe lo que ha cambiado
+    if (url !== (enlaceActual.letterboxd || '')) await guardarEnlace(enlaceActual, url);
+    if (poster !== (enlaceActual.caratula || '')) await guardarCaratula(enlaceActual, poster);
   } catch (err) {
     console.error(err);
     mostrarError(enlaceError, 'No se pudo guardar. Revisa la conexión e inténtalo de nuevo.');
@@ -1170,16 +1235,10 @@ async function enviarEnlace(e) {
   applyFilters();
 }
 
-async function quitarEnlace() {
-  try {
-    await guardarEnlace(enlaceActual, '');
-  } catch (err) {
-    console.error(err);
-    mostrarError(enlaceError, 'No se pudo quitar el enlace.');
-    return;
-  }
-  enlaceModal.close();
-  applyFilters();
+/* "Quitar enlace": vacía el campo de Letterboxd y guarda (respeta lo que se haya cambiado del póster) */
+function quitarEnlace() {
+  enlaceUrl.value = '';
+  enlaceForm.requestSubmit();
 }
 
 function mostrarError(elemento, mensaje) {
@@ -1669,6 +1728,16 @@ if (btnRandomFiltros) btnRandomFiltros.addEventListener('click', randomDesdeFilt
 // Enlaces de Letterboxd (cuadro individual y modo rápido)
 enlaceForm.addEventListener('submit', enviarEnlace);
 enlaceQuitar.addEventListener('click', quitarEnlace);
+enlaceUrl.addEventListener('input', () => { if (!enlaceError.hidden) mostrarError(enlaceError, ''); });
+enlaceCaratula.addEventListener('input', () => {
+  if (!enlaceError.hidden) mostrarError(enlaceError, '');
+  clearTimeout(previewTemporizador);
+  previewTemporizador = setTimeout(actualizarPreview, 400);
+});
+enlacePreview.addEventListener('error', () => {
+  enlacePreview.hidden = true;
+  enlacePreviewAviso.hidden = false;
+});
 btnRapido.addEventListener('click', abrirRapido);
 // Al pegar el enlace se guarda solo y salta a la siguiente película
 rapidoUrl.addEventListener('paste', () => setTimeout(procesarRapido, 0));
