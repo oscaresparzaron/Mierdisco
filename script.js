@@ -5,7 +5,7 @@
    Catálogo personal de cine. JavaScript vanilla, sin frameworks.
    Persistencia remota con Firebase Realtime Database.
    Selección temporal (solo pestaña) + elección aleatoria.
-   Notas de Letterboxd (notas.json, lo genera tools/actualizar_letterboxd.py).
+   Notas de Letterboxd (notas.json, lo genera actualizar_letterboxd.py).
    Películas añadidas desde el panel de admin (Firebase, /peliculas_extra).
    ========================================================================== */
 
@@ -288,7 +288,7 @@ async function cargarEnlaces() {
   }
 }
 
-/* Notas de Letterboxd: las genera tools/actualizar_letterboxd.py (GitHub Actions) */
+/* Notas de Letterboxd: las genera actualizar_letterboxd.py (GitHub Actions) */
 async function cargarNotas() {
   try {
     const r = await fetch('notas.json', { cache: 'no-cache' });
@@ -1112,7 +1112,7 @@ function limpiarFiltros() {
 /* --------------------------------------------------------------------------
    Enlaces de Letterboxd desde la web (solo admin)
    Se guardan en Firebase (/enlaces_letterboxd/<id>) y mandan sobre el JSON.
-   La nota la rellena después tools/actualizar_letterboxd.py (GitHub Actions).
+   La nota la rellena después actualizar_letterboxd.py (GitHub Actions).
    -------------------------------------------------------------------------- */
 
 let enlaceActual = null;

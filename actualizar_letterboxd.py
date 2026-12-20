@@ -11,7 +11,7 @@ Hace tres cosas, solo con la libreria estandar de Python (no hay que instalar na
   3. Lee la nota media de cada peli en Letterboxd y la guarda en notas.json,
      que es lo que lee la web para pintar las estrellas.
 
-Uso en local:    python tools/actualizar_letterboxd.py
+Uso en local:    python actualizar_letterboxd.py
 Opciones utiles: --max 100   (maximo de peticiones a Letterboxd en esta pasada)
                  --dias 3    (refrescar notas con mas de 3 dias)
 
@@ -345,7 +345,7 @@ def aviso(texto):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--raiz", default=str(Path(__file__).resolve().parent.parent),
+    ap.add_argument("--raiz", default=str(Path(__file__).resolve().parent),
                     help="carpeta donde estan peliculas.json y notas.json")
     ap.add_argument("--max", type=int, default=450, help="maximo de peticiones a Letterboxd")
     ap.add_argument("--pausa", type=float, default=1.2, help="segundos entre peticiones")
@@ -358,7 +358,7 @@ def main():
     raiz = Path(args.raiz)
     ruta_pelis = raiz / "peliculas.json"
     ruta_notas = raiz / "notas.json"
-    ruta_pend = raiz / "tools" / "pendientes.json"
+    ruta_pend = raiz / "pendientes.json"
 
     hoy = date.today()
     pelis = json.loads(ruta_pelis.read_text(encoding="utf-8"))
