@@ -225,6 +225,12 @@ function leerNota(urlLetterboxd) {
   return Number.isFinite(nota) && nota > 0 ? nota : null;
 }
 
+/* Nota con un solo decimal, redondeando como siempre (4.49 -> 4.5, 4.44 -> 4.4, 4.45 -> 4.5) */
+function formatearNota(nota) {
+  const limpia = Math.round(nota * 100) / 100; // evita errores de coma flotante (4.45 -> 4.4499999)
+  return (Math.round(limpia * 10) / 10).toFixed(1);
+}
+
 function escapeAttr(str) {
   if (window.CSS && typeof CSS.escape === 'function') return CSS.escape(str);
   return String(str).replace(/["\\]/g, '\\$&');
@@ -639,11 +645,11 @@ function crearBotonLetterboxd(pelicula, editable) {
     enlace.target = '_blank';
     enlace.rel = 'noopener noreferrer';
     if (pelicula._nota != null) {
-      enlace.setAttribute('aria-label', `Ver ${pelicula.titulo_es} en Letterboxd. Nota: ${pelicula._nota.toFixed(2)} de 5`);
+      enlace.setAttribute('aria-label', `Ver ${pelicula.titulo_es} en Letterboxd. Nota: ${formatearNota(pelicula._nota)} de 5`);
       enlace.appendChild(crearEstrellas(pelicula._nota));
       const nota = document.createElement('span');
       nota.className = 'lbxd__nota';
-      nota.textContent = pelicula._nota.toFixed(2);
+      nota.textContent = formatearNota(pelicula._nota);
       enlace.appendChild(nota);
     } else {
       enlace.classList.add('lbxd--sin-nota');
